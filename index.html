@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watts to Walls</title>
+<meta name="description" content="Every AI prompt lands somewhere physical. Build a data centre out of blocks and watch its power, water and carbon change live.">
+<meta property="og:title" content="WATTS TO WALLS: build an AI data centre, block by block">
+<meta property="og:description" content="A free parametric lab by architect Kevin Sheth. Pick a GPU generation, a cooling system and a place on Earth, and watch the island rebuild itself.">
+<meta property="og:image" content="https://youknowme0508.github.io/watts-to-walls/og-image.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<style>
+/* VOICE playful but exact: an architect's axonometric that you can play with
+   IDEA a floating voxel island, Monument Valley meets Minecraft, rebuilt live by the data
+   PICTURE full screen Three.js isometric island; halls of glowing rack blocks, generators, towers, biome
+   COLOUR dusk sky per biome, ink #f3efe6, thermal ramp cyan #45d0ff to orange #ff7a3d, warning #ff4f5e
+   TYPE Unbounded for display, Manrope for text, JetBrains Mono for numbers
+   LAYOUT landing: scroll story over the island; lab: island centre, glass dock left, readouts right, presets bottom; phone: island top, sheet below */
+:root{--ink:#f3efe6;--mute:#b9b3a6;--glass:rgba(14,16,26,.62);--edge:rgba(255,255,255,.12);--cold:#45d0ff;--hot:#ff7a3d;--warn:#ff4f5e;--ok:#4fe0a6;--sky1:#1b2a4a;--sky2:#c98a6b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;background:linear-gradient(180deg,var(--sky1),var(--sky2));background-attachment:fixed;overflow-x:clip;transition:background 1s}
+canvas#world{position:fixed;inset:0;width:100vw;height:100vh;display:block;z-index:0;touch-action:none}
+.disp{font-family:Unbounded,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.02}
+.mono{font-family:"JetBrains Mono",monospace}
+button{font:inherit;color:var(--ink);background:var(--glass);border:1px solid var(--edge);border-radius:10px;min-height:42px;padding:8px 14px;cursor:pointer;backdrop-filter:blur(10px)}
+button:hover{border-color:var(--cold)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
+button.on{background:var(--ink);color:#141420;border-color:var(--ink);font-weight:700}
+a{color:var(--cold)}
+/* loader */
+#loader{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:#0d1020;transition:opacity .7s}
+#loader.done{opacity:0;pointer-events:none}
+.lgrid{display:grid;grid-template-columns:repeat(5,22px);gap:4px;margin:0 auto 18px;width:max-content}
+.lgrid i{width:22px;height:22px;background:#1e2440;border-radius:3px;transition:background .2s,transform .2s}
+.lgrid i.f{background:var(--hot);transform:translateY(-3px)}
+#lpct{font-size:40px;text-align:center}
+/* top bar */
+.bar{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px max(3vw,16px);pointer-events:none}
+.bar>*{pointer-events:auto}
+.brand{font-family:Unbounded,system-ui,sans-serif;font-weight:800;font-size:15px;letter-spacing:.02em;text-decoration:none;color:var(--ink);display:flex;align-items:center;gap:10px}
+.brand b{display:inline-grid;grid-template-columns:repeat(2,7px);gap:2px}.brand b i{width:7px;height:7px;background:var(--hot)}.brand b i:nth-child(2){background:var(--cold)}.brand b i:nth-child(3){background:#ffd166}
+.barr{display:flex;gap:8px;flex-wrap:wrap;justify-content:end}
+/* landing */
+#landing{position:relative;z-index:2}
+.sec{min-height:100vh;display:flex;align-items:center;padding:110px max(5vw,16px) 60px;pointer-events:none}
+.sec>div{pointer-events:auto;max-width:540px}
+.sec.right{justify-content:flex-end}
+.sec.center{justify-content:center;text-align:center}.sec.center>div{max-width:820px}
+h1{font-size:clamp(40px,6.4vw,92px);margin:0 0 18px}
+h2{font-size:clamp(28px,3.6vw,50px);margin:0 0 14px}
+.lede{font-size:clamp(17px,1.4vw,20px);color:var(--ink);text-shadow:0 1px 18px rgba(0,0,0,.45)}
+.card{background:var(--glass);border:1px solid var(--edge);border-radius:18px;padding:22px 24px;backdrop-filter:blur(14px)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.fact b{display:block;font-family:"JetBrains Mono";font-size:clamp(24px,2.4vw,34px);color:var(--hot)}
+.fact span{font-size:14px;color:var(--mute)}
+.steps{display:grid;gap:12px;counter-reset:s;margin-top:14px}
+.steps div{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:start}
+.steps div::before{counter-increment:s;content:counter(s);font-family:Unbounded;font-weight:800;font-size:22px;width:44px;height:44px;display:grid;place-items:center;background:var(--ink);color:#141420;border-radius:10px}
+.labels{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.labels span{font-size:13.5px;border:1px solid var(--edge);border-radius:999px;padding:4px 11px;background:rgba(0,0,0,.25)}
+.labels i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.cta{font-family:Unbounded;font-weight:800;font-size:clamp(18px,1.8vw,24px);padding:18px 30px;background:var(--hot);color:#1a0d06;border:0;border-radius:14px;margin-top:22px;min-height:60px}
+.cta:hover{filter:brightness(1.08);transform:translateY(-2px)}
+.marq{overflow:hidden;white-space:nowrap;margin-top:40px;mask-image:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent)}
+.marq div{display:inline-block;animation:mq 26s linear infinite;font-family:Unbounded;font-size:clamp(22px,3vw,40px);color:rgba(243,239,230,.35)}
+@keyframes mq{to{transform:translateX(-50%)}}
+.prog{position:fixed;left:max(3vw,16px);bottom:24px;z-index:3;display:flex;gap:6px}
+.prog i{width:26px;height:4px;border-radius:2px;background:rgba(255,255,255,.2)}.prog i.on{background:var(--ink)}
+/* lab */
+#lab{display:none}
+body.lab #landing,body.lab .prog{display:none}
+body.lab #lab{display:block}
+.dock{position:fixed;z-index:10;top:72px;left:max(2vw,12px);width:300px;max-height:calc(100vh - 160px);overflow:auto;scrollbar-width:thin}
+.read{position:fixed;z-index:10;top:72px;right:max(2vw,12px);width:300px;max-height:calc(100vh - 160px);overflow:auto;scrollbar-width:thin}
+.ctl{margin-bottom:14px}
+.ctl label,.lab{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mute);margin-bottom:4px}
+.ctl label b{color:var(--ink);font-family:"JetBrains Mono";white-space:nowrap}
+.hint{font-size:12.5px;color:var(--mute)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:8px;background:linear-gradient(90deg,var(--cold),#ffd166,var(--hot));border-radius:2px}
+input[type=range]::-moz-range-track{height:8px;background:linear-gradient(90deg,var(--cold),#ffd166,var(--hot));border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-7px;background:var(--ink);border:3px solid #141420;border-radius:4px;box-shadow:3px 3px 0 #141420}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;background:var(--ink);border:3px solid #141420;border-radius:4px}
+.seg{display:grid;gap:5px}.seg.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.seg button{font-size:13.5px;text-align:left;padding:6px 10px;min-height:38px}.seg.c3 button{text-align:center}
+select{font:inherit;font-size:16px;width:100%;min-height:42px;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--edge);border-radius:10px;padding:6px 8px}
+select option,select optgroup{color:#111;background:#fff}
+.big{font-family:"JetBrains Mono";font-weight:700;font-size:clamp(30px,3vw,42px);color:var(--hot);line-height:1.1}
+.rows{display:grid;gap:2px;margin-top:10px}
+.row{display:grid;grid-template-columns:1fr auto;gap:8px;padding:7px 0;border-bottom:1px solid var(--edge)}
+.row .k{font-size:13.5px;color:var(--mute)}.row .k small{display:block;font-size:12px}
+.row .v{font-family:"JetBrains Mono";font-weight:700;white-space:nowrap;text-align:right}
+.title{font-family:Unbounded;font-weight:500;font-size:15px;line-height:1.25;margin:0 0 4px}
+.presets{position:fixed;z-index:10;left:50%;transform:translateX(-50%);bottom:18px;display:flex;gap:6px;max-width:calc(100vw - 660px);overflow-x:auto;padding:4px;scrollbar-width:none}
+.presets button{flex:none;font-size:13.5px}
+@media(max-width:860px){.presets{position:relative!important;left:auto;transform:none;top:auto!important;bottom:auto;margin:0 12px 10px;max-width:none}.barr button{min-height:36px;padding:5px 10px;font-size:13px}.brand{font-size:12px}#lab{padding-top:calc(52vh + 8px)!important}.sticky{top:calc(52vh - 40px)}}
+.toasts{position:fixed;z-index:11;left:50%;transform:translateX(-50%);top:72px;display:grid;gap:6px;width:min(520px,calc(100vw - 660px))}
+.toast{background:var(--glass);backdrop-filter:blur(12px);border:1px solid var(--edge);border-left:4px solid var(--warn);border-radius:10px;padding:8px 12px;font-size:14px}
+.toast.mid{border-left-color:var(--hot)}.toast.good{border-left-color:var(--ok)}
+#mapbox{height:180px;border-radius:12px;overflow:hidden;margin:8px 0;background:#0b0f15}
+.pin{width:12px;height:12px;border-radius:3px;background:var(--cold);border:2px solid #fff}
+.pin.sel{background:var(--hot);transform:scale(1.5);box-shadow:0 0 14px var(--hot)}
+.mini{font-size:13px;color:var(--mute)}
+.chip{display:inline-block;font-size:12px;border:1px solid var(--edge);border-radius:999px;padding:2px 8px;margin:2px 2px 0 0;white-space:nowrap}
+/* tour */
+#tour{position:fixed;inset:0;z-index:40;display:none;background:rgba(5,6,12,.5)}
+#tour.on{display:block}
+#tbox{position:fixed;max-width:320px;background:var(--ink);color:#141420;border-radius:14px;padding:16px 18px;box-shadow:6px 6px 0 #141420}
+#tbox p{margin:0 0 12px}
+#tbox button{background:#141420;color:var(--ink);border:0}
+.hl{position:relative;z-index:41;box-shadow:0 0 0 3px var(--hot),0 0 0 9999px rgba(5,6,12,.0)}
+/* method */
+#method{position:fixed;inset:0;z-index:30;display:none;overflow:auto;background:rgba(10,12,22,.94);padding:80px max(5vw,16px) 40px}
+#method.on{display:block}
+#method .in{max-width:1100px;margin:0 auto}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--edge);text-align:left}
+td.n,th.n{text-align:right;font-family:"JetBrains Mono";white-space:nowrap}
+.scroll{overflow-x:auto}
+pre{font-family:"JetBrains Mono";font-size:13px;background:rgba(0,0,0,.35);border:1px solid var(--edge);border-radius:10px;padding:12px;overflow-x:auto}
+footer.f{position:relative;z-index:2;padding:30px max(5vw,16px);color:var(--mute);font-size:14px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;background:rgba(8,9,16,.6)}
+body.lab footer.f{display:none}
+#tip{position:fixed;z-index:15;pointer-events:none;background:var(--ink);color:#141420;font-size:13px;font-weight:700;padding:5px 9px;border-radius:6px;display:none;white-space:nowrap}
+#msg{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:45;background:var(--ink);color:#141420;padding:9px 14px;border-radius:8px;opacity:0;transition:opacity .25s;pointer-events:none;font-weight:700}
+#msg.on{opacity:1}
+@media(max-width:1100px){.presets{max-width:calc(100vw - 24px);bottom:auto;top:62px}.toasts{width:calc(100vw - 24px);top:auto;bottom:12px}}
+@media(max-width:860px){
+  .sec{padding-top:56vh;align-items:flex-end}.sec.right{justify-content:flex-start}
+  body.lab{overflow:auto}
+  body.lab canvas#world{height:52vh}
+  .dock,.read{position:relative;top:auto;left:auto;right:auto;width:auto;max-height:none;margin:0 12px 12px}
+  #lab{padding-top:calc(52vh + 52px)}
+  .presets{position:fixed;top:56px}
+  .toasts{position:relative;left:auto;transform:none;margin:0 12px 12px;bottom:auto;width:auto}
+  .sticky{display:flex}
+}
+.sticky{display:none;position:fixed;z-index:12;left:0;right:0;top:calc(52vh - 36px);justify-content:space-around;font-family:"JetBrains Mono";font-size:13px;background:var(--glass);backdrop-filter:blur(10px);padding:8px;border-block:1px solid var(--edge)}
+body:not(.lab) .sticky{display:none}
+@media(prefers-reduced-motion:reduce){.marq div{animation:none}}
+</style>
+</head>
+<body>
+<div id="loader" aria-hidden="true"><div><div class="lgrid" id="lgrid"></div><div id="lpct" class="disp">0%</div><div class="mini" style="text-align:center;margin-top:6px">placing blocks</div></div></div>
+<canvas id="world" aria-label="Voxel data centre island"></canvas>
+<div id="tip"></div>
+
+<div class="bar">
+  <a class="brand" href="#" id="home"><b><i></i><i></i><i></i><i></i></b>WATTS TO WALLS</a>
+  <div class="barr">
+    <button id="mopen" type="button">Data and sources</button>
+    <button id="enter2" type="button">Enter the lab</button>
+  </div>
+</div>
+
+<main id="landing">
+  <section class="sec" data-s="0"><div>
+    <h1 class="disp">Every AI prompt lands somewhere physical.</h1>
+    <p class="lede">That somewhere is a data centre: halls of humming racks, yards of generators, towers of cooling, a substation the size of a town's. Scroll and watch one assemble.</p>
+  </div></section>
+  <section class="sec right" data-s="1"><div class="card">
+    <h2 class="disp">What is a data centre, really?</h2>
+    <p>Pull it apart and it is five systems stacked on a plot of land. Architects rarely see all of them at once.</p>
+    <div class="labels">
+      <span><i style="background:var(--hot)"></i>Data halls and racks</span>
+      <span><i style="background:#8a93a6"></i>Electrical and mechanical rooms</span>
+      <span><i style="background:var(--cold)"></i>Cooling plant</span>
+      <span><i style="background:#ffd166"></i>Backup generators</span>
+      <span><i style="background:#b38cff"></i>Substation</span>
+    </div>
+  </div></section>
+  <section class="sec" data-s="2"><div class="card">
+    <h2 class="disp">Why it matters now</h2>
+    <p>GPU racks went from space heaters to small power plants in under a decade, and where you build changes everything.</p>
+    <div class="facts">
+      <div class="fact"><b>~15 kW</b><span>typical enterprise rack, a few years ago</span></div>
+      <div class="fact"><b>~246 kW</b><span>Vera Rubin class rack (Schneider Electric, 2026)</span></div>
+      <div class="fact"><b>~50 kW</b><span>where air cooling gives up</span></div>
+      <div class="fact"><b>18x</b><span>grid carbon gap: India 584 vs Norway 31.8 gCO2/kWh</span></div>
+    </div>
+  </div></section>
+  <section class="sec right" data-s="3"><div class="card">
+    <h2 class="disp">How to use the lab</h2>
+    <div class="steps">
+      <div><span><b>Pick a load.</b> Slide from a 5 MW enterprise room to a 1 GW AI campus.</span></div>
+      <div><span><b>Pick a place.</b> 15 real hubs, from Ashburn to Mumbai. The biome, grid and climate change with it.</span></div>
+      <div><span><b>Break it.</b> Push rack density past what your cooling can handle and watch the hall overheat.</span></div>
+    </div>
+  </div></section>
+  <section class="sec center" data-s="4"><div>
+    <h2 class="disp">Build one yourself.</h2>
+    <p class="lede">Free, no sign up. Every number is linked to an open source.</p>
+    <button class="cta" id="enter" type="button">Enter the lab</button>
+    <div class="marq" aria-hidden="true"><div>power · water · carbon · land · cooling · generators · power · water · carbon · land · cooling · generators · </div></div>
+  </div></section>
+</main>
+<div class="prog" id="prog"><i></i><i></i><i></i><i></i><i></i></div>
+
+<div id="lab">
+  <aside class="dock card" id="dock" aria-label="Parameters">
+    <div class="ctl" id="t_mw"><label for="mw">IT load <b id="mwv"></b></label><input id="mw" type="range" min="0" max="100" step="0.5"><div class="hint">5 MW to 1 GW, log scale</div></div>
+    <div class="ctl" id="t_dens"><label for="dens">Rack density <b id="densv"></b></label><input id="dens" type="range" min="5" max="250" step="1"><div class="hint" id="densh"></div></div>
+    <div class="ctl" id="t_cool"><div class="lab">Cooling</div><div class="seg" id="cool"></div></div>
+    <div class="ctl" id="t_loc"><label for="loc">Location <b id="locv"></b></label><select id="loc"></select><div id="mapbox"></div><div id="loccard" class="mini"></div></div>
+    <div class="ctl"><div class="lab">Redundancy</div><div class="seg c3" id="red"></div></div>
+    <div class="ctl"><label for="stories">Stories <b id="storiesv"></b></label><input id="stories" type="range" min="1" max="4" step="1"></div>
+    <div class="ctl"><label for="util">Average utilisation <b id="utilv"></b></label><input id="util" type="range" min="40" max="100" step="1"></div>
+    <div class="ctl"><label for="ppa">Renewable PPA <b id="ppav"></b></label><input id="ppa" type="range" min="0" max="100" step="5"><div class="hint">Solar and wind blocks appear</div></div>
+  </aside>
+  <aside class="read card" id="read" aria-live="polite">
+    <p class="title" id="title"></p>
+    <div class="mini">Facility power</div>
+    <div class="big" id="v_fac"></div>
+    <div class="rows" id="rows"></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
+      <button id="pinA" type="button">Pin as A</button><button id="copy" type="button">Share link</button><button id="export" type="button">Export card</button><button id="tourb" type="button">Tour</button>
+    </div>
+    <div id="cmp" class="mini" style="margin-top:10px"></div>
+  </aside>
+  <div class="presets" id="presets" role="toolbar" aria-label="Presets"></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="sticky" id="sticky"></div>
+</div>
+
+<div id="tour"><div id="tbox"><p id="ttext"></p><div style="display:flex;justify-content:space-between;gap:8px"><button id="tskip" type="button">Skip</button><button id="tnext" type="button">Next</button></div></div></div>
+
+<div id="method"><div class="in">
+  <div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><h2 class="disp" style="margin:0">Data and methodology</h2><button id="mclose" type="button">Close</button></div>
+  <p style="max-width:75ch">Location figures come from the open sources below. Engineering ratios (PUE, WUE, area per rack, MEP area per MW) are model assumptions calibrated to published benchmarks. Educational estimates, not engineering advice. The island is a schematic, not a site plan.</p>
+  <div class="cols">
+    <div><h3>Formulas</h3><pre>Racks       = IT kW / rack kW
+PUE         = 1 + (base PUE - 1) x climate factor
+              + 0.05 x (1 - utilisation)
+Facility MW = IT MW x PUE
+Energy      = IT MW x util x 8760 h x PUE
+Water       = IT kWh x WUE x climate factor
+CO2         = total kWh x grid gCO2/kWh x (1 - PPA)
+Cost        = total kWh x price per kWh
+Gross area  = racks x sq ft per rack
+              + facility MW x 3,500 sq ft x redundancy
+Generators  = ceil(facility MW / 3) (+1 per 8 N+1, x2 2N)</pre>
+    <h3>Cooling assumptions</h3><div class="scroll"><table id="cooltab"></table></div></div>
+    <div><h3>Location data</h3><div class="scroll"><table id="loctab"></table></div><p class="mini">Water stress is an indicative reading of the WRI Aqueduct 4.0 baseline map for each hub. India's power price is an indicative assumption.</p></div>
+  </div>
+  <h3>Sources</h3><ul id="srcs"></ul>
+</div></div>
+
+<footer class="f"><span>Built by <a id="li" href="https://www.linkedin.com/in/" rel="noopener">Kevin Sheth</a>, an architect who wants to design data centres. M.Arch, UIUC.</span><span><span id="visits"></span> No sign up. No cookies.</span></footer>
+<div id="msg"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+/* ===== CONFIG ===== */
+const GOATCOUNTER_CODE = "";   // free code from goatcounter.com
+const LINKEDIN_URL = "https://www.linkedin.com/in/";
+/* ================== */
+
+const SRC = {
+  lcp:["LowCarbonPower: carbon intensity of electricity by region","https://lowcarbonpower.org/ranking?metric=ci"],
+  eia:["US EIA Electric Power Annual: industrial price by state (2025 data)","https://www.eia.gov/electricity/Annual/secrev-map.php"],
+  gpp:["GlobalPetrolPrices: business electricity prices (2026)","https://www.globalpetrolprices.com/electricity_prices/"],
+  eurostat:["Eurostat non household electricity prices H1 2026 (via Brussels Times)","https://www.brusselstimes.com/2391539/eu-electricity-prices-for-businesses-drop-but-nordic-nations-see-sharp-rises"],
+  aq:["WRI Aqueduct 4.0 water risk country rankings","https://www.wri.org/data/aqueduct-40-country-rankings"],
+  imm:["Enough Hot Air: The Role of Immersion Cooling (PUE 1.02 to 1.04)","https://arxiv.org/pdf/2205.04257"],
+  vert:["Vertiv and NVIDIA: PUE when introducing liquid cooling","https://www.vertiv.com/en-us/about/news-and-events/articles/blog-posts/quantifying-data-center-pue-when-introducing-liquid-cooling/"],
+  badger:["Badger Meter: air cooled PUE typically 1.5 to 1.7","https://www.badgermeter.com/blog/smart-sustainable-data-centers/"],
+  wue:["Small Bottle, Big Pipe: evaporative WUE benchmarks","https://arxiv.org/pdf/2603.02705"],
+  dck:["Data Center Knowledge: AI rack density limits (GB300 NVL72 up to 142 kW)","https://www.datacenterknowledge.com/ai-data-centers/ai-rack-density-s-real-limits-power-cooling-failure-risk"],
+  se:["Schneider Electric: Vera Rubin racks up to 246 kW","https://blog.se.com/datacenter/2026/07/28/data-center-power-density-planning-liquid-cooled-ai-data-centers-around-grid-and-power-constraints/"],
+  fnet:["FacilitiesNet: 36 MW hyperscale area benchmark","https://www.facilitiesnet.com/datacenters/article.aspx?id=17303"],
+  dcblox:["DC BLOX: data centre size, scale and function","https://www.dcblox.com/wp-content/uploads/2026/07/Data-center-size-scale-and-function.pdf"]
+};
+// biome: g grass, s soil, t tree colour, tt tree type, sky [top,bottom]
+const LOC = [
+  {id:"va",n:"Northern Virginia",c:"US",hub:"Ashburn, Loudoun County",lat:39.04,lon:-77.49,ci:353.7,p:.0949,zone:"4A",cf:1.0,w:"Medium",note:"The largest data centre market in the world.",g:"#7fb069",s:"#7a5236",t:"#3f7d4e",tt:"oak",sky:["#24365e","#e2a27c"]},
+  {id:"tx",n:"Texas",c:"US",hub:"Dallas Fort Worth",lat:32.9,lon:-97.0,ci:328.8,p:.0635,zone:"3A",cf:1.15,w:"High",note:"Cheap power on its own ERCOT grid.",g:"#c2b36b",s:"#8f6440",t:"#6b8f3a",tt:"oak",sky:["#2c2f5c","#f0a868"]},
+  {id:"az",n:"Arizona",c:"US",hub:"Phoenix metro",lat:33.45,lon:-112.07,ci:277.5,p:.0805,zone:"2B",cf:1.3,w:"Extremely high",note:"Low disaster risk, desert heat, extreme water stress.",g:"#d9895b",s:"#9c4428",t:"#4f8a4b",tt:"cactus",sky:["#3a2a58","#ff9a6a"]},
+  {id:"or",n:"Oregon",c:"US",hub:"Hillsboro",lat:45.52,lon:-122.99,ci:181.1,p:.082,zone:"4C",cf:.9,w:"Low",note:"Pacific cable landings, mild climate.",g:"#5f9e5a",s:"#6d4a33",t:"#2f5d3a",tt:"pine",sky:["#22344f","#9fb6bf"]},
+  {id:"ga",n:"Georgia",c:"US",hub:"Atlanta metro",lat:33.75,lon:-84.39,ci:334.5,p:.0788,zone:"3A",cf:1.15,w:"Medium",note:"Fast growing Southeast hyperscale corridor.",g:"#6fa85e",s:"#9a4f2f",t:"#3d7a43",tt:"oak",sky:["#283a63","#eba584"]},
+  {id:"oh",n:"Ohio",c:"US",hub:"Columbus, New Albany",lat:40.08,lon:-82.81,ci:458.6,p:.0839,zone:"5A",cf:.95,w:"Low",note:"Hyperscale cluster on a fossil heavy grid.",g:"#84ad63",s:"#6e4b33",t:"#3e7445",tt:"oak",sky:["#273452","#c99a86"]},
+  {id:"il",n:"Illinois",c:"US",hub:"Chicago, Elk Grove Village",lat:41.98,lon:-87.96,ci:215.1,p:.0963,zone:"5A",cf:.95,w:"Low",note:"Interconnection hub on a nuclear heavy grid.",g:"#8db36a",s:"#5e4230",t:"#3c6e42",tt:"oak",sky:["#1f2f50","#d79a7e"]},
+  {id:"ia",n:"Iowa",c:"US",hub:"Council Bluffs, Des Moines",lat:41.26,lon:-95.86,ci:286.6,p:.0715,zone:"5A",cf:.95,w:"Medium",note:"Wind rich grid and cheap land.",g:"#a8b85a",s:"#5a3f2a",t:"#5f8a3a",tt:"crop",sky:["#2b3a5e","#f2b880"]},
+  {id:"nv",n:"Nevada",c:"US",hub:"Reno, Tahoe Reno Industrial Center",lat:39.54,lon:-119.44,ci:300.4,p:.0809,zone:"5B",cf:.9,w:"High",note:"Huge industrial parks in the high desert.",g:"#c9a77c",s:"#8a6a4a",t:"#7d8f6a",tt:"sage",sky:["#2d2b55","#e8a97e"]},
+  {id:"wa",n:"Washington",c:"US",hub:"Quincy, Grant County",lat:47.23,lon:-119.85,ci:86.7,p:.07,zone:"5B",cf:.9,w:"Medium",note:"Columbia River hydropower.",g:"#9aa86a",s:"#6b5038",t:"#2f5d3a",tt:"pine",sky:["#1e3150","#a9c0c8"]},
+  {id:"ie",n:"Ireland",c:"INTL",hub:"Dublin",lat:53.35,lon:-6.26,ci:277.4,p:.30,zone:"4C",cf:.85,w:"Low",note:"Europe's hyperscale base, grid constrained.",g:"#4f9a4f",s:"#5b4636",t:"#2e6b3c",tt:"oak",sky:["#2a3a52","#aebdc4"]},
+  {id:"no",n:"Norway",c:"INTL",hub:"Oslo and coast",lat:59.91,lon:10.75,ci:31.8,p:.094,zone:"6A",cf:.75,w:"Low",note:"Hydropower and free cooling.",g:"#eef3f6",s:"#6b7280",t:"#244a36",tt:"pine",sky:["#1a2440","#8fb3d1"]},
+  {id:"sg",n:"Singapore",c:"INTL",hub:"Singapore",lat:1.35,lon:103.82,ci:477.5,p:.212,zone:"0A",cf:1.35,w:"Extremely high",note:"Hot, humid, capacity tightly controlled.",g:"#3e9b55",s:"#7a4a30",t:"#2c8a4a",tt:"palm",sky:["#22305a","#f3b37a"]},
+  {id:"de",n:"Germany",c:"INTL",hub:"Frankfurt",lat:50.11,lon:8.68,ci:302.2,p:.28,zone:"5A",cf:.95,w:"Medium",note:"Home of DE-CIX Frankfurt.",g:"#78a35c",s:"#5d4532",t:"#2f6440",tt:"pine",sky:["#243250","#c3a596"]},
+  {id:"in",n:"India",c:"INTL",hub:"Mumbai, Navi Mumbai",lat:19.08,lon:72.88,ci:584.0,p:.09,zone:"0A",cf:1.35,w:"High",note:"India's largest market, subsea cable landings.",g:"#8fb35e",s:"#8a5232",t:"#2f7d45",tt:"palm",sky:["#2b2a55","#f6a96c"]}
+];
+const COOL = [
+  {id:"air",n:"Air (CRAH + chillers)",pue:1.5,wue:.2,max:50,sq:40,plant:500},
+  {id:"evap",n:"Air + evaporative towers",pue:1.25,wue:1.55,max:50,sq:40,plant:300},
+  {id:"rdhx",n:"Rear door heat exchanger",pue:1.3,wue:.5,max:80,sq:38,plant:450},
+  {id:"d2c",n:"Direct to chip liquid",pue:1.15,wue:.3,max:250,soft:150,sq:32,plant:600},
+  {id:"imm",n:"Immersion tanks",pue:1.04,wue:.1,max:350,sq:50,plant:550}
+];
+const RED = [{id:"N",f:.85,g:0},{id:"N+1",f:1,g:1},{id:"2N",f:1.35,g:2}];
+const PRESETS = [
+  {n:"2017 Enterprise",mw:5,dens:8,cool:"air",red:"2N",st:1,util:60,ppa:0,loc:"va"},
+  {n:"2024 H100 cluster",mw:50,dens:45,cool:"rdhx",red:"N+1",st:2,util:75,ppa:20,loc:"tx"},
+  {n:"2025 GB200 factory",mw:150,dens:130,cool:"d2c",red:"N+1",st:2,util:80,ppa:30,loc:"il"},
+  {n:"2026 Vera Rubin",mw:300,dens:240,cool:"d2c",red:"N+1",st:2,util:85,ppa:30,loc:"oh"},
+  {n:"1 GW campus",mw:1000,dens:140,cool:"d2c",red:"N+1",st:2,util:85,ppa:20,loc:"tx"},
+  {n:"Desert + towers",mw:150,dens:40,cool:"evap",red:"N+1",st:1,util:80,ppa:40,loc:"az"},
+  {n:"Same in Norway",mw:150,dens:130,cool:"d2c",red:"N+1",st:2,util:80,ppa:30,loc:"no"},
+  {n:"Same in Singapore",mw:150,dens:130,cool:"d2c",red:"N+1",st:2,util:80,ppa:30,loc:"sg"}
+];
+const HOME_KWH=10500, CAR_T=4.6, POOL_L=2.5e6, GEN_MW=3;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(v,d=0)=>v.toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d});
+const big=v=>v>=1e9?fmt(v/1e9,2)+"B":v>=1e6?fmt(v/1e6,1)+"M":v>=1e4?fmt(v/1e3,0)+"k":fmt(v,0);
+const mw2s=mw=>100*Math.log(mw/5)/Math.log(200), s2mw=s=>5*Math.pow(200,s/100);
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let S={...PRESETS[2]}, A=null, presetName=PRESETS[2].n;
+const track=n=>{try{window.goatcounter?.count?.({path:n,title:n,event:true})}catch(e){}};
+
+function calc(p){
+  const L=LOC.find(l=>l.id===p.loc),C=COOL.find(c=>c.id===p.cool),R=RED.find(r=>r.id===p.red),u=p.util/100;
+  const pue=1+(C.pue-1)*L.cf+.05*(1-u), racks=Math.ceil(p.mw*1000/p.dens), facMW=p.mw*pue;
+  const itKWh=p.mw*1000*u*8760, tot=itKWh*pue, water=itKWh*C.wue*L.cf, co2=tot*L.ci*(1-p.ppa/100)/1e6;
+  const white=racks*C.sq, gross=(white+facMW*3500*R.f)*1.08, foot=gross/p.st*(1+.06*(p.st-1));
+  let gens=Math.ceil(facMW/GEN_MW); if(R.g===1)gens+=Math.ceil(gens/8); if(R.g===2)gens*=2;
+  const coolArea=facMW*C.plant, subMVA=facMW/.9, subArea=Math.max(20000,subMVA*400);
+  const acres=(foot+coolArea+subArea+gens*1100)/.45/43560;
+  return {L,C,R,pue,racks,facMW,tot,water,co2,cost:tot*L.p,white,gross,foot,gens,coolArea,subMVA,subArea,acres,
+    gpus:p.dens>=30?Math.round(p.mw*1000/1.7):0,gwh:tot/1e6,homes:tot/HOME_KWH,pools:water/POOL_L,cars:co2/CAR_T};
+}
+function warnings(p,r){
+  const w=[],C=r.C,L=r.L;
+  if(p.dens>C.max) w.push(["",`${p.dens} kW per rack is beyond what ${C.n.toLowerCase()} can remove (about ${C.max} kW). The hall is overheating. Switch to liquid.`]);
+  else if(C.soft&&p.dens>C.soft) w.push(["mid","Above the typical 100 to 150 kW cold plate range. Needs next generation manifolds and CDUs."]);
+  else if(p.dens>C.max*.8) w.push(["mid",`Close to the ${C.max} kW ceiling of this cooling system.`]);
+  if((L.w==="High"||L.w==="Extremely high")&&C.wue>1) w.push(["",`${L.w} water stress, and evaporative towers here use ${fmt(r.water/1e6,0)} million litres a year.`]);
+  if(L.ci>400&&p.ppa<50) w.push(["mid",`Dirty grid at ${L.ci} gCO2/kWh. Add renewables or move.`]);
+  if(L.ci<100) w.push(["good",`Very clean grid at ${L.ci} gCO2/kWh.`]);
+  if(p.mw>=300) w.push(["mid",`${fmt(r.facMW,0)} MW is a power plant sized load. Grid interconnection can take years.`]);
+  return w.slice(0,3);
+}
+
+/* ===================== THREE: voxel world ===================== */
+const canvas=$("world");
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+const cam=new THREE.OrthographicCamera(-1,1,1,-1,-1000,2000);
+cam.position.set(100,90,100); cam.lookAt(0,0,0);
+const controls=new OrbitControls(cam,canvas);
+controls.enableDamping=true; controls.enablePan=false; controls.minZoom=.4; controls.maxZoom=4;
+controls.minPolarAngle=.35; controls.maxPolarAngle=1.25; controls.autoRotate=!reduce; controls.autoRotateSpeed=.6; controls.enabled=false;
+scene.add(new THREE.HemisphereLight(0xfff4e0,0x3a3550,1.6));
+const sun=new THREE.DirectionalLight(0xffe2c4,2.4); sun.position.set(60,120,30); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-90,right:90,top:90,bottom:-90,near:1,far:400}); sun.shadow.bias=-.0008;
+scene.add(sun);
+const MAX=60000;
+const geo=new THREE.BoxGeometry(1,1,1);
+const mat=new THREE.MeshLambertMaterial({color:0xffffff});
+const mesh=new THREE.InstancedMesh(geo,mat,MAX); mesh.castShadow=true; mesh.receiveShadow=true; mesh.count=0; scene.add(mesh);
+mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const steamGeo=new THREE.BoxGeometry(.6,.6,.6), steamMat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.55});
+const steam=new THREE.InstancedMesh(steamGeo,steamMat,300); steam.count=0; scene.add(steam);
+const blades=new THREE.Group(); scene.add(blades);
+const bladeMat=new THREE.MeshLambertMaterial({color:0xf3efe6});
+
+let B=[];           // blocks: {x,y,z,c,t,o,sy,d,label}
+let rackIdx=[], towerPts=[], tStart=0, dropDur=900, island={w:40,d:40};
+const TYPE={terrain:0,soil:1,hall:2,mep:3,cool:4,gen:5,sub:6,green:7,water:8,admin:9};
+const col=new THREE.Color(), m4=new THREE.Matrix4();
+let seed=1; const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const heat=t=>{t=Math.max(0,Math.min(1,t));const a=[69,208,255],b=[255,209,102],c=[255,122,61];const m=t<.5?a.map((x,i)=>x+(b[i]-x)*t*2):b.map((x,i)=>x+(c[i]-x)*(t-.5)*2);return `rgb(${m.map(Math.round).join(",")})`;};
+
+function build(r,p){
+  B=[]; rackIdx=[]; towerPts=[]; seed=7;
+  const L=r.L, add=(x,y,z,c,t,sy=1,label=null)=>B.push({x,y,z,c,t,sy,label});
+  // layout in feet then to voxels
+  const w=Math.sqrt(r.foot*2.2), h=r.foot/w, gap=60;
+  const per=Math.max(1,Math.floor(w/52)), rows=Math.ceil(r.gens/per), yardH=rows*26+20;
+  const coolD=Math.max(40,r.coolArea/w), sub=Math.sqrt(r.subArea);
+  const spanX=w+gap+sub+200, spanZ=coolD+gap+h+gap+yardH;
+  const vs=Math.max(spanX,spanZ)/46;               // feet per voxel
+  const V=f=>Math.max(1,Math.round(f/vs));
+  const bw=V(w), bd=V(h), cd=V(coolD), sw=V(sub), yd=V(yardH), g=Math.max(2,V(gap));
+  const x0=-Math.round((V(spanX))/2), z0=-Math.round(V(spanZ)/2);
+  const bx=x0+V(160), bz=z0+cd+g;
+  const margin=7, ix0=x0-margin, ix1=x0+V(spanX)+margin, iz0=z0-margin, iz1=z0+V(spanZ)+margin;
+  island={w:ix1-ix0,d:iz1-iz0};
+  const cxI=(ix0+ix1)/2, czI=(iz0+iz1)/2, rx=(ix1-ix0)/2, rz=(iz1-iz0)/2;
+  const inIsland=(x,z,k=1)=>{const dx=Math.abs(x-cxI)/(rx*k), dz=Math.abs(z-czI)/(rz*k); return Math.pow(dx,4)+Math.pow(dz,4)<=1;};
+  const grass=new THREE.Color(L.g), soil=new THREE.Color(L.s);
+  // terrain top + soil cutaway
+  for(let x=ix0;x<=ix1;x++) for(let z=iz0;z<=iz1;z++){
+    if(!inIsland(x,z)) continue;
+    const j=(rnd()-.5)*.08; add(x,0,z,grass.clone().offsetHSL(0,0,j),TYPE.terrain);
+    for(let y=1;y<=5;y++){ if(!inIsland(x,z,1-y*.11)) break; const edge=!inIsland(x,z,1-(y+1)*.11)||!inIsland(x+1,z,1-y*.11)||!inIsland(x,z+1,1-y*.11)||!inIsland(x-1,z,1-y*.11)||!inIsland(x,z-1,1-y*.11); if(!edge) continue; add(x,-y,z,soil.clone().offsetHSL(0,0,(rnd()-.5)*.1-y*.02),TYPE.soil); }
+  }
+  // building: MEP mass + halls cutaway
+  const st=p.st, fh=2, H=st*fh;
+  const wf=Math.min(.8,Math.max(.35,r.white/r.gross)), hw=Math.max(2,Math.round(bw*wf));
+  const mep=new THREE.Color("#8a93a6"), slab=new THREE.Color("#c9c3b6"), glass=new THREE.Color("#5c6b82");
+  for(let x=bx;x<bx+bw;x++) for(let z=bz;z<bz+bd;z++){
+    const inHall=x<bx+hw, wall=x===bx||z===bz||z===bz+bd-1||x===bx+bw-1;
+    if(!inHall){ for(let y=1;y<=H+1;y++) add(x,y,z,mep.clone().offsetHSL(0,0,(y%2?0:-.04)+(wall?.03:0)),TYPE.mep,1,"Electrical and mechanical rooms"); }
+    else {
+      for(let y=1;y<=H-1;y++) if(wall) add(x,y,z,y%2?glass:slab,TYPE.hall);
+      add(x,H-1>0?H-1:0,z,slab,TYPE.hall,.3);
+    }
+  }
+  // racks on the top hall floor: rows with aisles
+  const rackC=new THREE.Color(heat((p.dens-5)/240));
+  for(let x=bx+1;x<bx+hw;x++) for(let z=bz+1;z<bz+bd-1;z++){
+    if((z-bz)%3===0) continue;
+    rackIdx.push(B.length); add(x,H,z,rackC.clone(),TYPE.hall,1,`Racks, ${p.dens} kW each`);
+  }
+  // cooling plant north of building
+  const cc=new THREE.Color(p.cool==="evap"?"#e8f1f5":p.cool==="imm"?"#2fb8c9":"#45a6d8");
+  const cz0=bz-g-cd;
+  for(let x=bx;x<bx+bw;x++) for(let z=cz0;z<cz0+cd;z++){
+    if(p.cool==="evap"){ const cell=3; const lx=(x-bx)%cell, lz=(z-cz0)%cell; if(lx===cell-1||lz===cell-1) continue; for(let y=1;y<=3;y++) add(x,y,z,cc.clone().offsetHSL(0,0,-y*.04),TYPE.cool,1,"Evaporative cooling tower"); if(lx===0&&lz===0) towerPts.push([x+.5,4,z+.5]); }
+    else if(p.cool==="imm"){ add(x,1,z,new THREE.Color("#3a4152"),TYPE.cool,1,"Dry cooler"); if((x+z)%2===0) add(x,2,z,cc,TYPE.cool,.4,"Dry cooler"); }
+    else { if((x-bx)%4===3) continue; add(x,1,z,cc.clone().offsetHSL(0,0,((z-cz0)%2)*.05),TYPE.cool,1,p.cool==="air"?"Chiller":"Dry cooler"); add(x,2,z,new THREE.Color("#2b3442"),TYPE.cool,.35,"Fan deck"); }
+  }
+  // generators south
+  const gz0=bz+bd+g, gcol=new THREE.Color("#ffd166");
+  const perRow=Math.max(1,Math.floor(bw/2)), gl=Math.min(r.gens,perRow*Math.max(1,yd));
+  for(let i=0;i<gl;i++){ const x=bx+(i%perRow)*2, z=gz0+Math.floor(i/perRow)*2; add(x,1,z,gcol,TYPE.gen,1,`Generator ${i+1} of ${r.gens}, ${GEN_MW} MW`); }
+  // substation east
+  const sx0=bx+bw+g, sz0=bz+Math.floor(bd/2-sw/2), sc=new THREE.Color("#b38cff");
+  for(let x=sx0;x<sx0+sw;x++) for(let z=sz0;z<sz0+sw;z++){ const e=x===sx0||z===sz0||x===sx0+sw-1||z===sz0+sw-1; if(e) add(x,1,z,sc,TYPE.sub,.4,`Substation ${fmt(r.subMVA,0)} MVA`); else if((x+z)%3===0) add(x,1,z,sc.clone().offsetHSL(0,0,-.1),TYPE.sub,2,`Transformer`); }
+  for(let x=bx+bw;x<sx0;x++) add(x,1,sz0+Math.floor(sw/2),new THREE.Color("#2b2f3a"),TYPE.sub,.2);
+  // admin + parking west
+  const ac=new THREE.Color("#e9e2d2");
+  for(let x=bx-V(150);x<bx-2;x++) for(let z=bz;z<bz+Math.max(3,Math.round(bd/3));z++){ add(x,1,z,ac,TYPE.admin,1,"Office and security"); }
+  // water tower
+  const wl=Math.min(6,Math.max(1,Math.round(Math.log10(1+r.pools)*2.2)));
+  const wx=sx0+1, wz=sz0+sw+2;
+  for(let y=1;y<=7;y++){ for(const [dx,dz] of [[0,0],[1,0],[0,1],[1,1]]){ const filled=y<=wl; add(wx+dx,y,wz+dz,filled?new THREE.Color("#3aa6ff"):new THREE.Color("#d8d2c4"),TYPE.water,1,`Water: ${fmt(r.water/1e6,0)} million L a year`); } }
+  // renewables and trees on free land
+  const occ=new Set(B.filter(b=>b.y>=1).map(b=>b.x+","+b.z));
+  const free=[]; for(let x=ix0+1;x<ix1;x++) for(let z=iz0+1;z<iz1;z++){ if(inIsland(x,z,.9)&&!occ.has(x+","+z)&&!occ.has((x+1)+","+z)&&!occ.has(x+","+(z+1))&&!occ.has((x-1)+","+z)&&!occ.has(x+","+(z-1))) free.push([x,z]); }
+  for(let i=free.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[free[i],free[j]]=[free[j],free[i]];}
+  let k=0;
+  const solar=Math.round(p.ppa*1.4), pv=new THREE.Color("#22325e");
+  for(let i=0;i<solar&&k<free.length;i++,k++){ const [x,z]=free[k]; add(x,1,z,pv.clone().offsetHSL(0,0,(i%2)*.04),TYPE.green,.25,"Solar array"); }
+  const turbines=Math.min(5,Math.round(p.ppa/22));
+  const tpos=[];
+  for(let i=0;i<turbines&&k<free.length;i++,k+=6){ const [x,z]=free[k]; for(let y=1;y<=9;y++) add(x,y,z,new THREE.Color("#f3efe6"),TYPE.green,1,"Wind turbine"); tpos.push([x,10,z]); }
+  const trees=Math.min(140,Math.floor(free.length*.12)), tc=new THREE.Color(L.t);
+  for(let i=0;i<trees&&k<free.length;i++,k++){
+    const [x,z]=free[k], tt=L.tt;
+    if(tt==="cactus"){ for(let y=1;y<=3;y++) add(x,y,z,tc,TYPE.terrain); }
+    else if(tt==="crop"){ add(x,1,z,tc.clone().offsetHSL(0,0,(x%2)*.06),TYPE.terrain,.5); }
+    else if(tt==="sage"){ add(x,1,z,tc,TYPE.terrain,.6); }
+    else if(tt==="palm"){ for(let y=1;y<=3;y++) add(x,y,z,new THREE.Color("#8b6a45"),TYPE.terrain); add(x,4,z,tc,TYPE.terrain); }
+    else if(tt==="pine"){ add(x,1,z,new THREE.Color("#5a4030"),TYPE.terrain); add(x,2,z,tc,TYPE.terrain); add(x,3,z,tc.clone().offsetHSL(0,0,.04),TYPE.terrain,.8); }
+    else { add(x,1,z,new THREE.Color("#5a4030"),TYPE.terrain); add(x,2,z,tc,TYPE.terrain); add(x,3,z,tc.clone().offsetHSL(0,0,.05),TYPE.terrain,.7); }
+  }
+  // order for assembly: by layer then radial
+  B.forEach((b,i)=>{ b.d=(b.y<1?0:1)+Math.hypot(b.x,b.z)/60+rnd()*.25; });
+  const sorted=B.map((b,i)=>[b.d,i]).sort((a,b)=>a[0]-b[0]); sorted.forEach(([d,i],n)=>B[i].o=n/B.length);
+  // turbines blades
+  blades.clear(); tpos.forEach(([x,y,z])=>{ const gr=new THREE.Group(); gr.position.set(x,y,z+.6); for(let a=0;a<3;a++){ const bl=new THREE.Mesh(new THREE.BoxGeometry(.5,4.5,.2),bladeMat); bl.position.y=2.2; const pv=new THREE.Group(); pv.rotation.z=a*2.094; pv.add(bl); gr.add(pv);} blades.add(gr); });
+  mesh.count=Math.min(B.length,MAX);
+  for(let i=0;i<mesh.count;i++){ mesh.setColorAt(i,col.set(B[i].c)); }
+  mesh.instanceColor.needsUpdate=true;
+  // biome sky
+  document.body.style.setProperty("--sky1",L.sky[0]); document.body.style.setProperty("--sky2",L.sky[1]);
+  fit();
+}
+
+let reveal=1, explode=0, impossible=false;
+function place(now){
+  const n=mesh.count, t=(now-tStart)/dropDur;
+  for(let i=0;i<n;i++){
+    const b=B[i]; let y=b.y+(b.sy-1)/2, s=1;
+    const local=Math.max(0,Math.min(1,(t-b.o*.6)/.4));
+    if(local<1){ const e=1-Math.pow(1-local,3); y+= (1-e)*18; s=local>0?1:0; }
+    if(b.o>reveal){ s=0; }
+    if(explode>0) y+= explode*(b.t===TYPE.hall?16:b.t===TYPE.mep?10:b.t===TYPE.cool?22:b.t===TYPE.gen?6:b.t===TYPE.sub?8:b.t===TYPE.water?12:0);
+    m4.makeScale(s,s*b.sy,s); m4.setPosition(b.x,y,b.z); mesh.setMatrixAt(i,m4);
+  }
+  mesh.instanceMatrix.needsUpdate=true;
+}
+
+let offX=0, offT=0;
+function fit(){
+  const W=innerWidth, Hh=canvas.clientHeight||innerHeight, a=W/Hh, inLab=document.body.classList.contains("lab");
+  const sz=(Math.max(island.w,island.d)*(inLab?(W<860?.6:.5):.62)+6)*Math.max(1,1.3/a);
+  cam.left=-sz*a+offX*sz*a; cam.right=sz*a+offX*sz*a; cam.top=sz; cam.bottom=-sz; cam.updateProjectionMatrix();
+  renderer.setSize(W,Hh,false);
+}
+addEventListener("resize",fit);
+
+let last=0, dirty=true, animUntil=0;
+function loop(now){
+  requestAnimationFrame(loop);
+  controls.update();
+  if(Math.abs(offX-offT)>.002){ offX+= (offT-offX)*.08; fit(); }
+  const animating=now<tStart+dropDur*1.1;
+  if(animating||dirty){ place(now); dirty=false; }
+  if(impossible){ const on=Math.sin(now/160)>0; col.set(on?"#ff3b4e":heat((S.dens-5)/240)); for(const i of rackIdx) if(i<mesh.count) mesh.setColorAt(i,col); mesh.instanceColor.needsUpdate=true; }
+  // steam
+  if(towerPts.length&&!reduce){ const cnt=Math.min(300,towerPts.length*6); steam.count=cnt; for(let i=0;i<cnt;i++){ const p=towerPts[i%towerPts.length], ph=((now/1600)+i*.137)%1; m4.makeScale(1-ph,1-ph,1-ph); m4.setPosition(p[0]+Math.sin(i)*.4,p[1]+ph*7+explode*22,p[2]+Math.cos(i)*.4); steam.setMatrixAt(i,m4);} steam.instanceMatrix.needsUpdate=true; } else steam.count=0;
+  blades.children.forEach((g,i)=>{ g.rotation.z=now/700+i; g.position.y=10+explode*0; });
+  renderer.render(scene,cam);
+}
+
+function rebuild(animate){
+  const r=calc(S); impossible=S.dens>r.C.max; build(r,S);
+  tStart=performance.now(); dropDur=animate&&!reduce?1400:(reduce?1:260); dirty=true;
+  if(!impossible){ const c=heat((S.dens-5)/240); for(const i of rackIdx) mesh.setColorAt(i,col.set(c)); mesh.instanceColor.needsUpdate=true; }
+  return r;
+}
+
+/* ===================== UI ===================== */
+$("presets").innerHTML=PRESETS.map((p,i)=>`<button type="button" data-i="${i}">${esc(p.n)}</button>`).join("");
+$("cool").innerHTML=COOL.map(c=>`<button type="button" data-v="${c.id}">${esc(c.n)} <span class="mono" style="opacity:.6;font-size:12px">${c.max} kW</span></button>`).join("");
+$("red").innerHTML=RED.map(r=>`<button type="button" data-v="${r.id}">${r.id}</button>`).join("");
+$("loc").innerHTML=`<optgroup label="United States">${LOC.filter(l=>l.c==="US").map(l=>`<option value="${l.id}">${esc(l.n)}</option>`).join("")}</optgroup><optgroup label="International">${LOC.filter(l=>l.c!=="US").map(l=>`<option value="${l.id}">${esc(l.n)}</option>`).join("")}</optgroup>`;
+$("cooltab").innerHTML=`<tr><th>System</th><th class="n">Base PUE</th><th class="n">WUE</th><th class="n">Max kW</th></tr>`+COOL.map(c=>`<tr><td>${esc(c.n)}</td><td class="n">${c.pue}</td><td class="n">${c.wue}</td><td class="n">${c.max}</td></tr>`).join("");
+$("loctab").innerHTML=`<tr><th>Hub</th><th class="n">gCO2/kWh</th><th class="n">$/kWh</th><th>Water</th><th>ASHRAE</th></tr>`+LOC.map(l=>`<tr><td>${esc(l.n)}</td><td class="n">${l.ci}</td><td class="n">${l.p.toFixed(3)}</td><td>${esc(l.w)}</td><td>${l.zone}</td></tr>`).join("");
+$("srcs").innerHTML=Object.values(SRC).map(s=>`<li><a href="${s[1]}" target="_blank" rel="noopener">${esc(s[0])}</a></li>`).join("")+`<li>Conversions: US home about ${fmt(HOME_KWH)} kWh a year (US EIA), car about ${CAR_T} t CO2 a year (US EPA), Olympic pool 2.5 million litres. Grid carbon: LowCarbonPower. US prices: EIA. Ireland: Eurostat. Norway, Singapore, Germany: GlobalPetrolPrices.</li><li>3D: Three.js. Map: OpenStreetMap contributors and CARTO.</li>`;
+$("li").href=LINKEDIN_URL;
+
+function readURL(){ const q=new URLSearchParams(location.search); if(!q.has("mw")) return false;
+  const n=(k,lo,hi,d)=>{const v=parseFloat(q.get(k));return isFinite(v)?Math.min(hi,Math.max(lo,v)):d};
+  S.mw=n("mw",5,1000,S.mw);S.dens=n("d",5,250,S.dens);S.st=n("st",1,4,S.st);S.util=n("u",40,100,S.util);S.ppa=n("ppa",0,100,S.ppa);
+  if(COOL.some(c=>c.id===q.get("c")))S.cool=q.get("c"); if(RED.some(r=>r.id===q.get("r")))S.red=q.get("r"); if(LOC.some(l=>l.id===q.get("l")))S.loc=q.get("l");
+  presetName="Shared design"; return true; }
+function writeURL(){ if(!document.body.classList.contains("lab")) return; try{history.replaceState(null,"","?"+new URLSearchParams({mw:Math.round(S.mw),d:S.dens,c:S.cool,l:S.loc,r:S.red,st:S.st,u:S.util,ppa:S.ppa}));}catch(e){} }
+
+const ROWS=[["gwh","Energy a year",r=>fmt(r.gwh,0)+" GWh",r=>`${big(r.homes)} US homes`],["water","Water a year",r=>fmt(r.water/1e6,0)+" ML",r=>`${fmt(r.pools,0)} Olympic pools`],["co2","CO2 a year",r=>big(r.co2)+" t",r=>`${big(r.cars)} cars`],["cost","Power bill",r=>"$"+big(r.cost),r=>`$${r.L.p.toFixed(3)}/kWh`],["racks","Racks",r=>fmt(r.racks),r=>r.gpus?`${big(r.gpus)} GPUs`:"CPU servers"],["gross","Building",r=>big(r.gross)+" sq ft",r=>`${S.st} ${S.st>1?"stories":"story"}`],["acres","Land",r=>fmt(r.acres,1)+" acres",r=>`${fmt(r.acres/1.32,1)} football fields`],["gens","Generators",r=>fmt(r.gens),r=>`3 MW each, ${S.red}`],["sub","Substation",r=>fmt(r.subMVA,0)+" MVA",r=>"grid connection"]];
+
+let cur=null, shown=null;
+function update(animate){
+  const r=rebuild(animate); cur=r;
+  $("mwv").textContent=(S.mw>=100?fmt(S.mw,0):fmt(S.mw,1))+" MW"; $("densv").textContent=S.dens+" kW";
+  $("densh").textContent=S.dens<20?"Enterprise and cloud CPU servers":S.dens<70?"H100 class GPU racks (40 to 60 kW)":S.dens<160?"GB200 / GB300 NVL72 class (120 to 142 kW)":"Vera Rubin class (up to ~246 kW)";
+  $("storiesv").textContent=S.st; $("utilv").textContent=S.util+"%"; $("ppav").textContent=S.ppa+"%"; $("locv").textContent=r.L.zone;
+  $("mw").value=mw2s(S.mw); $("dens").value=S.dens; $("stories").value=S.st; $("util").value=S.util; $("ppa").value=S.ppa; $("loc").value=S.loc;
+  document.querySelectorAll("#cool button").forEach(b=>b.classList.toggle("on",b.dataset.v===S.cool));
+  document.querySelectorAll("#red button").forEach(b=>b.classList.toggle("on",b.dataset.v===S.red));
+  document.querySelectorAll("#presets button").forEach(b=>b.classList.toggle("on",PRESETS[b.dataset.i].n===presetName));
+  $("title").textContent=`${presetName}: ${S.mw>=100?fmt(S.mw,0):fmt(S.mw,1)} MW in ${r.L.n}`;
+  $("loccard").innerHTML=`<b style="color:var(--ink)">${esc(r.L.hub)}</b><br><span class="chip">${r.L.ci} gCO2/kWh</span><span class="chip">$${r.L.p.toFixed(3)}/kWh</span><span class="chip">Water stress ${esc(r.L.w)}</span><br>${esc(r.L.note)}`;
+  $("toasts").innerHTML=warnings(S,r).map(([c,t])=>`<div class="toast ${c}">${esc(t)}</div>`).join("");
+  $("sticky").innerHTML=`<span>${fmt(r.facMW,0)} MW</span><span>${fmt(r.gwh,0)} GWh</span><span>${fmt(r.water/1e6,0)} ML</span><span>${big(r.co2)} t</span>`;
+  if(A){ const a=calc(A), d=(x,y)=>{const c=(y-x)/x*100;return `<b style="color:${c>0?"var(--hot)":"var(--ok)"}">${c>0?"+":""}${fmt(c,0)}%</b>`};
+    $("cmp").innerHTML=`<b style="color:var(--ink)">vs A (${esc(a.L.n)}, ${fmt(A.mw,0)} MW)</b><br>Energy ${d(a.gwh,r.gwh)} · Water ${d(a.water||1,r.water)} · CO2 ${d(a.co2||1,r.co2)} · Land ${d(a.acres,r.acres)} <button id="clrA" type="button" style="min-height:30px;padding:2px 8px;margin-left:4px">Clear</button>`; $("clrA").onclick=()=>{A=null;update(false);}; }
+  else $("cmp").textContent="";
+  selectPin(); writeURL();
+}
+// animated readouts
+function tick(){
+  if(cur){ if(!shown) shown={...cur};
+    for(const k of ["facMW","gwh","water","co2","cost","racks","gross","acres","gens","subMVA","homes","pools","cars","gpus"]){ const a=shown[k],b=cur[k]; shown[k]=reduce||Math.abs(a-b)<Math.abs(b)*.002+1e-3?b:a+(b-a)*.15; }
+    shown.L=cur.L; $("v_fac").textContent=`${fmt(shown.facMW,shown.facMW<100?1:0)} MW`;
+    $("rows").innerHTML=ROWS.map(([k,l,v,s])=>`<div class="row"><div class="k">${l}<small>${esc(s(shown))}</small></div><div class="v">${esc(v(shown))}</div></div>`).join("")+`<div class="row"><div class="k">PUE</div><div class="v">${cur.pue.toFixed(2)}</div></div>`;
+  }
+  setTimeout(()=>requestAnimationFrame(tick),50);
+}
+
+/* map */
+let markers={}, map=null;
+function selectPin(){ for(const id in markers) markers[id]?.classList.toggle("sel",id===S.loc); }
+function setLoc(id){ S.loc=id; presetName="Custom design"; update(true); track("loc-"+id); }
+function initMap(){
+  if(map||!window.L) return;
+  try{
+    map=L.map("mapbox",{zoomControl:false,attributionControl:false,worldCopyJump:true}).setView([30,-20],0.6);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:6}).addTo(map);
+    LOC.forEach(l=>{ const mk=L.marker([l.lat,l.lon],{icon:L.divIcon({className:"",html:`<div class="pin"></div>`,iconSize:[12,12],iconAnchor:[6,6]}),title:l.n}).addTo(map); mk.on("click",()=>setLoc(l.id)); mk.bindTooltip(l.n); markers[l.id]=mk.getElement()?.firstChild; });
+    selectPin();
+  }catch(e){ $("mapbox").style.display="none"; }
+}
+
+/* landing scroll story */
+const secs=[...document.querySelectorAll(".sec")];
+function onScroll(){
+  if(document.body.classList.contains("lab")) return;
+  const vh=innerHeight, y=scrollY;
+  const p0=Math.min(1,y/(vh*.9));
+  reveal=1;
+  const s1=secs[1].offsetTop, s2=secs[2].offsetTop;
+  const e=y<s1-vh*.5?0:y<s1?(y-(s1-vh*.5))/(vh*.5):y<s2-vh*.3?1:Math.max(0,1-(y-(s2-vh*.3))/(vh*.4));
+  explode=Math.max(0,Math.min(1,e));
+  const idx=Math.min(4,Math.round(y/vh));
+  offT=innerWidth<860?0:[-.42,.4,-.4,.4,0][idx]; document.querySelectorAll("#prog i").forEach((el,i)=>el.classList.toggle("on",i===idx));
+  dirty=true;
+}
+addEventListener("scroll",onScroll,{passive:true});
+
+function enterLab(){
+  document.body.classList.add("lab"); scrollTo(0,0); offT=0; offX=0; reveal=1; explode=0; controls.enabled=true;
+  fit(); update(true); initMap(); setTimeout(()=>map?.invalidateSize(),200); track("enter-lab");
+  let seen=false; try{seen=localStorage.getItem("w2w_tour")==="1";}catch(e){}
+  if(!seen) setTimeout(startTour,1600);
+}
+function leaveLab(){ document.body.classList.remove("lab"); controls.enabled=false; try{history.replaceState(null,"",location.pathname);}catch(e){} fit(); onScroll(); }
+
+/* tour */
+const TOUR=[["t_mw","Start here. Drag IT load from a 5 MW server room to a 1 GW campus. Watch the island grow."],["t_dens","Rack density is the GPU generation. Higher means hotter racks, shown as the colour of the rack blocks."],["t_cool","Each cooling system has a ceiling. Push density past it and the hall flashes red."],["t_loc","Pick a real hub. Grid carbon, power price, climate and even the biome change."],["read","Every number updates live. Pin a design as A, change something, and compare."]];
+let ti=0;
+function startTour(){ ti=0; $("tour").classList.add("on"); showStep(); }
+function showStep(){ document.querySelectorAll(".hl").forEach(e=>e.classList.remove("hl")); if(ti>=TOUR.length){ $("tour").classList.remove("on"); try{localStorage.setItem("w2w_tour","1")}catch(e){} return; }
+  const [id,t]=TOUR[ti], el=$(id); el.classList.add("hl"); el.scrollIntoView({block:"nearest"}); $("ttext").textContent=`${ti+1}/${TOUR.length}  ${t}`; $("tnext").textContent=ti===TOUR.length-1?"Done":"Next";
+  const r=el.getBoundingClientRect(), tb=$("tbox"); const left=r.right+16+320<innerWidth?r.right+16:Math.max(12,r.left-336);
+  tb.style.left=Math.max(12,Math.min(innerWidth-332,left))+"px"; tb.style.top=Math.max(70,Math.min(innerHeight-200,r.top))+"px"; }
+$("tnext").onclick=()=>{ti++;showStep();}; $("tskip").onclick=()=>{ti=TOUR.length;showStep();}; $("tourb").onclick=startTour;
+
+/* hover tooltip via raycast */
+const ray=new THREE.Raycaster(), mp=new THREE.Vector2();
+canvas.addEventListener("pointermove",e=>{
+  if(!document.body.classList.contains("lab")) return;
+  const r=canvas.getBoundingClientRect(); mp.x=(e.clientX-r.left)/r.width*2-1; mp.y=-(e.clientY-r.top)/r.height*2+1;
+  ray.setFromCamera(mp,cam); const hit=ray.intersectObject(mesh)[0]; const tip=$("tip");
+  const b=hit&&B[hit.instanceId]; if(b&&b.label){ tip.textContent=b.label; tip.style.display="block"; tip.style.left=e.clientX+14+"px"; tip.style.top=e.clientY+10+"px"; canvas.style.cursor="crosshair"; } else { tip.style.display="none"; canvas.style.cursor="grab"; }
+});
+canvas.addEventListener("pointerleave",()=>$("tip").style.display="none");
+
+/* export */
+function msg(t){ const m=$("msg"); m.textContent=t; m.classList.add("on"); setTimeout(()=>m.classList.remove("on"),1800); }
+function exportCard(){
+  renderer.render(scene,cam);
+  const c=document.createElement("canvas"); c.width=1200; c.height=1200; const g=c.getContext("2d");
+  const gr=g.createLinearGradient(0,0,0,1200); gr.addColorStop(0,cur.L.sky[0]); gr.addColorStop(1,cur.L.sky[1]); g.fillStyle=gr; g.fillRect(0,0,1200,1200);
+  const src=renderer.domElement, sw=src.width, sh=src.height, s=Math.min(1200/sw,760/sh)*1.15;
+  g.drawImage(src,(1200-sw*s)/2,150+(760-sh*s)/2,sw*s,sh*s);
+  g.fillStyle="rgba(14,16,26,.78)"; g.fillRect(0,0,1200,140); g.fillRect(0,930,1200,270);
+  g.fillStyle="#f3efe6"; g.font="800 46px Unbounded"; g.fillText("WATTS TO WALLS",50,78); g.font="600 24px Manrope"; g.fillStyle="#b9b3a6"; g.fillText($("title").textContent,50,116);
+  [["Facility",fmt(cur.facMW,0)+" MW"],["Energy",fmt(cur.gwh,0)+" GWh"],["Water",fmt(cur.water/1e6,0)+" ML"],["CO2",big(cur.co2)+" t"],["Land",fmt(cur.acres,1)+" ac"],["Racks",fmt(cur.racks)]].forEach((it,i)=>{const x=50+(i%3)*380,y=990+Math.floor(i/3)*100;g.fillStyle="#b9b3a6";g.font="600 22px Manrope";g.fillText(it[0],x,y);g.fillStyle=i===0?"#ff7a3d":"#f3efe6";g.font="700 40px JetBrains Mono";g.fillText(it[1],x,y+44);});
+  const a=document.createElement("a"); a.download="watts-to-walls.png"; a.href=c.toDataURL("image/png"); a.click(); track("export");
+}
+
+/* events */
+const custom=()=>{presetName="Custom design";};
+let rt=null; const live=()=>{ clearTimeout(rt); rt=setTimeout(()=>update(false),40); };
+$("mw").addEventListener("input",e=>{S.mw=Math.round(s2mw(+e.target.value)*10)/10;custom();live();});
+$("dens").addEventListener("input",e=>{S.dens=+e.target.value;custom();live();});
+$("stories").addEventListener("input",e=>{S.st=+e.target.value;custom();update(true);});
+$("util").addEventListener("input",e=>{S.util=+e.target.value;custom();live();});
+$("ppa").addEventListener("input",e=>{S.ppa=+e.target.value;custom();live();});
+$("loc").addEventListener("change",e=>setLoc(e.target.value));
+$("cool").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.cool=b.dataset.v;custom();update(true);track("cool-"+S.cool);});
+$("red").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.red=b.dataset.v;custom();update(true);});
+$("presets").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const p=PRESETS[b.dataset.i];S={...p};presetName=p.n;update(true);track("preset-"+p.n);});
+$("pinA").onclick=()=>{A={...S};update(false);msg("Pinned as A. Now change something.");track("compare");};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(location.href);msg("Link copied");}catch(e){msg("Copy the address bar");}track("share");};
+$("export").onclick=exportCard;
+$("enter").onclick=enterLab; $("enter2").onclick=enterLab;
+$("home").onclick=e=>{e.preventDefault(); if(document.body.classList.contains("lab")) leaveLab(); else scrollTo({top:0,behavior:"smooth"});};
+$("mopen").onclick=()=>{$("method").classList.add("on");track("sources");}; $("mclose").onclick=()=>$("method").classList.remove("on");
+addEventListener("keydown",e=>{if(e.key==="Escape"){$("method").classList.remove("on");}});
+
+if(GOATCOUNTER_CODE){ const sc=document.createElement("script"); sc.async=true; sc.src="https://gc.zgo.at/count.js"; sc.dataset.goatcounter=`https://${GOATCOUNTER_CODE}.goatcounter.com/count`; document.body.appendChild(sc);
+  fetch(`https://${GOATCOUNTER_CODE}.goatcounter.com/counter/TOTAL.json`).then(r=>r.json()).then(j=>{$("visits").textContent=`${j.count} visitors so far.`}).catch(()=>{}); }
+
+/* boot with loader */
+const lg=$("lgrid"); lg.innerHTML="<i></i>".repeat(25); const cells=[...lg.children];
+const shared=readURL();
+rebuild(false); fit(); onScroll(); requestAnimationFrame(loop); tick();
+let pct=0; const li=setInterval(()=>{ pct=Math.min(100,pct+7+Math.random()*9); $("lpct").textContent=Math.round(pct)+"%"; cells.forEach((c,i)=>c.classList.toggle("f",i<pct/4)); if(pct>=100){ clearInterval(li); setTimeout(()=>{$("loader").classList.add("done"); tStart=performance.now(); dropDur=reduce?1:1800; if(shared) enterLab();},250);} },70);
+window.W2W={enterLab,leaveLab,S:()=>S,set:p=>{Object.assign(S,p);presetName=p.n||"Custom design";update(true);}};
+</script>
+</body>
+</html>
