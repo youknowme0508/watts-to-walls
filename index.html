@@ -260,7 +260,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 /* ===== CONFIG ===== */
-const GOATCOUNTER_CODE = "";   // free code from goatcounter.com
+const GOATCOUNTER_CODE = "wattstowalls";
 const LINKEDIN_URL = "https://www.linkedin.com/in/";
 /* ================== */
 
@@ -381,6 +381,7 @@ let seed=1; const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
 const heat=t=>{t=Math.max(0,Math.min(1,t));const a=[69,208,255],b=[255,209,102],c=[255,122,61];const m=t<.5?a.map((x,i)=>x+(b[i]-x)*t*2):b.map((x,i)=>x+(c[i]-x)*(t-.5)*2);return `rgb(${m.map(Math.round).join(",")})`;};
 
 function build(r,p){
+  const prev=new Set(B.map(b=>b.x+","+b.y+","+b.z));
   B=[]; rackIdx=[]; towerPts=[]; seed=7;
   const L=r.L, add=(x,y,z,c,t,sy=1,label=null)=>B.push({x,y,z,c,t,sy,label});
   // layout in feet then to voxels
@@ -465,6 +466,7 @@ function build(r,p){
     else if(tt==="pine"){ add(x,1,z,new THREE.Color("#5a4030"),TYPE.terrain); add(x,2,z,tc,TYPE.terrain); add(x,3,z,tc.clone().offsetHSL(0,0,.04),TYPE.terrain,.8); }
     else { add(x,1,z,new THREE.Color("#5a4030"),TYPE.terrain); add(x,2,z,tc,TYPE.terrain); add(x,3,z,tc.clone().offsetHSL(0,0,.05),TYPE.terrain,.7); }
   }
+  B.forEach(b=>{b.n=!prev.has(b.x+","+b.y+","+b.z);});
   // order for assembly: by layer then radial
   B.forEach((b,i)=>{ b.d=(b.y<1?0:1)+Math.hypot(b.x,b.z)/60+rnd()*.25; });
   const sorted=B.map((b,i)=>[b.d,i]).sort((a,b)=>a[0]-b[0]); sorted.forEach(([d,i],n)=>B[i].o=n/B.length);
@@ -478,13 +480,13 @@ function build(r,p){
   fit();
 }
 
-let reveal=1, explode=0, impossible=false;
+let reveal=1, explode=0, impossible=false, full=false;
 function place(now){
   const n=mesh.count, t=(now-tStart)/dropDur;
   for(let i=0;i<n;i++){
     const b=B[i]; let y=b.y+(b.sy-1)/2, s=1;
     const local=Math.max(0,Math.min(1,(t-b.o*.6)/.4));
-    if(local<1){ const e=1-Math.pow(1-local,3); y+= (1-e)*18; s=local>0?1:0; }
+    if(local<1&&(full||b.n)){ const e=1-Math.pow(1-local,3); y+= (1-e)*(full?18:5); s=local>0?1:0; }
     if(b.o>reveal){ s=0; }
     if(explode>0) y+= explode*(b.t===TYPE.hall?16:b.t===TYPE.mep?10:b.t===TYPE.cool?22:b.t===TYPE.gen?6:b.t===TYPE.sub?8:b.t===TYPE.water?12:0);
     m4.makeScale(s,s*b.sy,s); m4.setPosition(b.x,y,b.z); mesh.setMatrixAt(i,m4);
@@ -517,7 +519,7 @@ function loop(now){
 
 function rebuild(animate){
   const r=calc(S); impossible=S.dens>r.C.max; build(r,S);
-  tStart=performance.now(); dropDur=animate&&!reduce?1400:(reduce?1:260); dirty=true;
+  tStart=performance.now(); full=false; dropDur=animate&&!reduce?700:(reduce?1:220); dirty=true;
   if(!impossible){ const c=heat((S.dens-5)/240); for(const i of rackIdx) mesh.setColorAt(i,col.set(c)); mesh.instanceColor.needsUpdate=true; }
   return r;
 }
@@ -669,7 +671,7 @@ if(GOATCOUNTER_CODE){ const sc=document.createElement("script"); sc.async=true; 
 const lg=$("lgrid"); lg.innerHTML="<i></i>".repeat(25); const cells=[...lg.children];
 const shared=readURL();
 rebuild(false); fit(); onScroll(); requestAnimationFrame(loop); tick();
-let pct=0; const li=setInterval(()=>{ pct=Math.min(100,pct+7+Math.random()*9); $("lpct").textContent=Math.round(pct)+"%"; cells.forEach((c,i)=>c.classList.toggle("f",i<pct/4)); if(pct>=100){ clearInterval(li); setTimeout(()=>{$("loader").classList.add("done"); tStart=performance.now(); dropDur=reduce?1:1800; if(shared) enterLab();},250);} },70);
+let pct=0; const li=setInterval(()=>{ pct=Math.min(100,pct+7+Math.random()*9); $("lpct").textContent=Math.round(pct)+"%"; cells.forEach((c,i)=>c.classList.toggle("f",i<pct/4)); if(pct>=100){ clearInterval(li); setTimeout(()=>{$("loader").classList.add("done"); tStart=performance.now(); full=true; dropDur=reduce?1:1800; if(shared) enterLab();},250);} },70);
 window.W2W={enterLab,leaveLab,S:()=>S,set:p=>{Object.assign(S,p);presetName=p.n||"Custom design";update(true);}};
 </script>
 </body>
